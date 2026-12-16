@@ -1,37 +1,30 @@
-# Raspberry Pi Smart Parking Gate
+# Smart parking gate
 
-This project implements an edge controller for Raspberry Pi 4 that:
+A Raspberry Pi 4 that runs a parking barrier from licence plate recognition. Every couple of seconds it takes a photo of the entrance and sends it to a plate recognition (ALPR) server. If the server says the car is allowed in, a servo lifts the barrier, holds it for 5 seconds and lowers it again.
 
-1. Waits for PIR motion on GPIO4
-2. Captures an immediate 1080p image using `libcamera-still`
-3. Sends it to the ALPR backend (`POST /api/scan`) as `multipart/form-data`
-4. Opens a servo barrier on GPIO17 only when access is allowed
-5. Fails closed by default when backend is down or response is denied
-6. Applies a cooldown to prevent double-triggering
+The recognition itself runs on the server, which isn't in this repo. This repo is the gate side.
+
+## How it works
+
+1. Every `TRIGGER_INTERVAL_S` seconds (2 by default) it captures a 1080p photo with `libcamera-still`.
+2. It sends the photo to `POST {BACKEND_URL}/scan?gate_id=...` as `multipart/form-data`.
+3. If the answer is `allowed: true` or `status: GRANTED`, the servo on GPIO17 turns to 90°, waits 5 seconds and returns to 0°.
+4. Then it waits for the cooldown before scanning again, so one car doesn't trigger the gate twice.
+
+The gate stays closed whenever something goes wrong: no answer, a network error, a failed photo. A separate thread checks the server's health every 30 seconds.
 
 ## Files
 
-- `gate_controller.py`: Main runtime controller
-- `requirements.txt`: Python dependencies
-- `.env.example`: Environment configuration template
+| File | What it does |
+| --- | --- |
+| `gate_controller.py` | The main loop: capture, ask the server, move the servo |
+| `live_camera_stream.py` | Keeps a live feed from the camera running for the dashboard |
+| `dashboard_server.py` | A small web page on port 8080 with the live view, the last photo sent and the gate's state |
+| `.env.example` | All the settings, with their defaults |
 
-## Architecture
+The dashboard serves `/` (the page), `/live.jpg`, `/frame.jpg`, `/state` and `/health`.
 
-```mermaid
-flowchart TD
-    A[IDLE\nListen PIR GPIO4] -->|Motion HIGH| B[CAPTURE\nlibcamera-still 1920x1080 JPEG]
-    B --> C[VALIDATE\nPOST /api/scan?gate_id=...]
-    C -->|allowed=true OR status=GRANTED| D[OPEN GATE\nServo GPIO17 -> 90deg]
-    D --> E[HOLD 5s]
-    E --> F[CLOSE GATE\nServo -> 0deg]
-    F --> G[COOLDOWN 12s]
-    G --> A
-    C -->|allowed=false OR network/API error| H[DENY\nGate stays 0deg]
-    H --> G
-    A --> I[HEARTBEAT LOOP\nGET /health-check every 30s]
-```
-
-## Setup (Raspberry Pi 4)
+## Setup on a Raspberry Pi 4
 
 1. Install camera utilities and Python tooling:
 
@@ -63,17 +56,6 @@ source .env
 set +a
 python3 gate_controller.py
 ```
-
-## Functional Mapping to Your Brief
-
-- PIR trigger on GPIO4: `MotionSensor(4)`
-- Camera capture: `libcamera-still --immediate --width 1920 --height 1080`
-- Backend timeout: `REQUEST_TIMEOUT_S=10`
-- Decision logic:
-  - allow: servo 90deg, hold 5s, return to 0deg
-  - deny/error: keep at 0deg and log denial
-- Cooldown: `COOLDOWN_S=12` (within requested 10-15s)
-- Fail-closed security: any network or backend error keeps gate closed
 
 ## Notes
 
