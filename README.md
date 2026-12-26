@@ -7,7 +7,7 @@ The recognition itself runs on the server, which isn't in this repo. This repo i
 ## How it works
 
 1. Every `TRIGGER_INTERVAL_S` seconds (2 by default) it captures a 1080p photo with `libcamera-still`.
-2. It sends the photo to `POST {BACKEND_URL}/scan?gate_id=...` as `multipart/form-data`.
+2. It sends the photo to `POST /api/scan?gate_id=...` on the backend as `multipart/form-data`. `BACKEND_URL` can be given with or without the trailing `/api`.
 3. If the answer is `allowed: true` or `status: GRANTED`, the servo on GPIO17 turns to 90°, waits 5 seconds and returns to 0°.
 4. Then it waits for the cooldown before scanning again, so one car doesn't trigger the gate twice.
 
