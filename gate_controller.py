@@ -196,8 +196,16 @@ class ParkingGateController:
             self.log.error("Camera command failed: %s", exc.stderr.strip())
         return None
 
+    def _scan_url(self) -> str:
+        # The backend serves POST /api/scan. BACKEND_URL may or may not already
+        # end in /api, so don't add the prefix twice.
+        base = self._backend_base
+        if base.endswith("/api"):
+            base = base[: -len("/api")]
+        return f"{base}/api/scan"
+
     def _scan_backend(self, image_path: Path) -> dict[str, Any] | None:
-        url = f"{self._backend_base}/api/scan"
+        url = self._scan_url()
         params = {"gate_id": self.cfg.gate_id}
 
         try:
@@ -259,11 +267,9 @@ class ParkingGateController:
             return False
 
         # Supports both {"allowed": true} and ALPR contract {"status": "GRANTED"}.
+        # Only a real JSON true opens the gate: "false", "no" or 1 must not.
         if "allowed" in result:
-            try:
-                return bool(result["allowed"])
-            except Exception:
-                return False
+            return result["allowed"] is True
 
         status = str(result.get("status", "")).upper()
         return status == "GRANTED"
